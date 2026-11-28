@@ -2,7 +2,10 @@ package com.baratovfk.pixeltune
 
 import android.app.PendingIntent
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
+import android.appwidget.AppWidgetManager
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -10,6 +13,19 @@ import androidx.media3.session.MediaSessionService
 
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var widgetListener: Player.Listener? = null
+
+    private fun notifyWidget() {
+        val ids = AppWidgetManager.getInstance(this)
+            .getAppWidgetIds(ComponentName(this, PixelTuneWidget::class.java))
+        if (ids.isNotEmpty()) {
+            sendBroadcast(
+                Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                    .setComponent(ComponentName(this, PixelTuneWidget::class.java))
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+            )
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -35,6 +51,12 @@ class PlaybackService : MediaSessionService() {
         val player = getOrCreatePlayer(this).apply {
             setHandleAudioBecomingNoisy(true)
         }
+        widgetListener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { notifyWidget() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { notifyWidget() }
+            override fun onPlaybackStateChanged(playbackState: Int) { notifyWidget() }
+        }
+        player.addListener(widgetListener!!)
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
@@ -44,6 +66,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        mediaSession?.player?.removeListener(widgetListener!!)
+        widgetListener = null
         mediaSession?.release()
         mediaSession = null
         synchronized(LOCK) {
