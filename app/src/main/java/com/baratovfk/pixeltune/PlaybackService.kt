@@ -16,15 +16,16 @@ class PlaybackService : MediaSessionService() {
     private var widgetListener: Player.Listener? = null
 
     private fun notifyWidget() {
-        val ids = AppWidgetManager.getInstance(this)
-            .getAppWidgetIds(ComponentName(this, PixelTuneWidget::class.java))
-        if (ids.isNotEmpty()) {
-            sendBroadcast(
-                Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                    .setComponent(ComponentName(this, PixelTuneWidget::class.java))
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-            )
-        }
+        val player = getOrCreatePlayer(this)
+        val metadata = player.currentMediaItem?.mediaMetadata
+        PixelTuneWidget.render(
+            this,
+            metadata?.title?.toString(),
+            metadata?.artist?.toString(),
+            player.isPlaying,
+            player.currentPosition,
+            player.duration
+        )
     }
 
     override fun onCreate() {
@@ -61,6 +62,19 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
             .build()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            PixelTuneWidget.ACTION_PREVIOUS -> getOrCreatePlayer(this).seekToPreviousMediaItem()
+            PixelTuneWidget.ACTION_PLAY_PAUSE -> {
+                val player = getOrCreatePlayer(this)
+                if (player.isPlaying) player.pause() else player.play()
+            }
+            PixelTuneWidget.ACTION_NEXT -> getOrCreatePlayer(this).seekToNextMediaItem()
+        }
+        notifyWidget()
+        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
