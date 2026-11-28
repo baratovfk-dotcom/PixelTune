@@ -66,7 +66,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
-        mediaSession?.player?.removeListener(widgetListener!!)
+        widgetListener?.let { listener -> mediaSession?.player?.removeListener(listener) }
         widgetListener = null
         mediaSession?.release()
         mediaSession = null
