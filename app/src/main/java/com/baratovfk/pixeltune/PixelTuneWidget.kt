@@ -1,4 +1,7 @@
+package com.baratovfk.pixeltune
+
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -7,46 +10,53 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
-import androidx.glance.action.ActionParameters
+import androidx.glance.action.Action
+import androidx.glance.action.actionStartService
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.layout.*
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.layout.shape.CircleShape
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.glance.layout.shape.CircleShape
-import androidx.glance.layout.shape.RoundedCornerShape
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.booleanPreferencesKey
 
 class PixelTuneWidget : GlanceAppWidget() {
-    
-    override val stateDefinition = PixelTuneWidgetStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // Читаем состояние из DataStore (в реальности сюда нужно пробросить данные из Media3)
-        val prefs = currentState<Preferences>()
-        val trackTitle = prefs[stringPreferencesKey("title")] ?: "Main Theme"
-        val artistName = prefs[stringPreferencesKey("artist")] ?: "MD Studio"
-        val isPlaying = prefs[booleanPreferencesKey("isPlaying")] ?: false
-        val isFavorite = prefs[booleanPreferencesKey("isFavorite")] ?: false
+        // Читаем данные напрямую из вашего ExoPlayer
+        val player = PlaybackService.sharedPlayer
+        val isPlaying = player?.isPlaying ?: false
+        val metadata = player?.currentMediaItem?.mediaMetadata
+        
+        val trackTitle = metadata?.title?.toString() ?: "Main Theme"
+        val artistName = metadata?.artist?.toString() ?: "MD Studio"
+        
+        // TODO: Заглушка для избранного. В будущем брать из Room
+        val isFavorite = false 
 
         provideContent {
-            val bgColor = Color(0xFF1E1E1E)
             val textColor = Color.White
             val subTextColor = Color(0xFFAAAAAA)
-            
-            // Главный контейнер карточки
+            val activeDotColor = Color(0xFF4CAF50) // Зеленая точка
+            val inactiveDotColor = Color(0xFF555555) // Серая точка
+
             Column(
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .background(ImageProvider(R.drawable.widget_background)) // Используем наш XML фон
+                    .background(ImageProvider(R.drawable.widget_background)) // Темный фон из XML
                     .padding(20.dp)
             ) {
                 // Текст
@@ -66,7 +76,7 @@ class PixelTuneWidget : GlanceAppWidget() {
                     )
                 )
 
-                Spacer(modifier = GlanceModifier.height(20.dp))
+                Spacer(modifier = GlanceModifier.height(16.dp))
 
                 // Ряд кнопок
                 Row(
@@ -76,33 +86,41 @@ class PixelTuneWidget : GlanceAppWidget() {
                 ) {
                     // 1. Prev
                     WidgetButton(
-                        iconRes = android.R.drawable.ic_media_previous,
+                        iconRes = R.drawable.ic_widget_prev,
                         indicatorColor = null,
-                        onClickAction = actionRunCallback<PreviousAction>()
+                        onClickAction = actionStartService(
+                            Intent(context, PlaybackService::class.java).apply { action = "ACTION_PREVIOUS" }
+                        )
                     )
                     Spacer(modifier = GlanceModifier.width(16.dp))
 
-                    // 2. Play/Pause (с зеленой точкой если играет)
+                    // 2. Play/Pause
                     WidgetButton(
-                        iconRes = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                        indicatorColor = if (isPlaying) Color(0xFF4CAF50) else null,
-                        onClickAction = actionRunCallback<PlayPauseAction>()
+                        iconRes = if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+                        indicatorColor = if (isPlaying) activeDotColor else inactiveDotColor,
+                        onClickAction = actionStartService(
+                            Intent(context, PlaybackService::class.java).apply { action = "ACTION_PLAY_PAUSE" }
+                        )
                     )
                     Spacer(modifier = GlanceModifier.width(16.dp))
 
                     // 3. Next
                     WidgetButton(
-                        iconRes = android.R.drawable.ic_media_next,
+                        iconRes = R.drawable.ic_widget_next,
                         indicatorColor = null,
-                        onClickAction = actionRunCallback<NextAction>()
+                        onClickAction = actionStartService(
+                            Intent(context, PlaybackService::class.java).apply { action = "ACTION_NEXT" }
+                        )
                     )
                     Spacer(modifier = GlanceModifier.width(16.dp))
 
-                    // 4. Favorite (с серой/красной точкой)
+                    // 4. Favorite
                     WidgetButton(
-                        iconRes = if (isFavorite) android.R.drawable.btn_star_big_on else android.R.drawable.btn_star_big_off,
-                        indicatorColor = if (isFavorite) Color(0xFFFF5252) else Color(0xFF555555),
-                        onClickAction = actionRunCallback<FavoriteAction>()
+                        iconRes = R.drawable.ic_widget_favorite,
+                        indicatorColor = if (isFavorite) Color(0xFFFF5252) else inactiveDotColor,
+                        onClickAction = actionStartService(
+                            Intent(context, PlaybackService::class.java).apply { action = "ACTION_FAVORITE" }
+                        )
                     )
                 }
             }
@@ -110,7 +128,6 @@ class PixelTuneWidget : GlanceAppWidget() {
     }
 }
 
-// Компонент одной кнопки с точкой-индикатором
 @Composable
 fun WidgetButton(
     iconRes: Int,
@@ -118,10 +135,10 @@ fun WidgetButton(
     onClickAction: Action
 ) {
     Column(horizontalAlignment = Alignment.Horizontal.CenterHorizontally) {
-        // Точка-индикатор над кнопкой
+        // Точка-индикатор
         Box(
             modifier = GlanceModifier
-                .size(6.dp)
+                .size(8.dp)
                 .background(
                     color = ColorProvider(indicatorColor ?: Color.Transparent),
                     shape = CircleShape
@@ -130,7 +147,7 @@ fun WidgetButton(
         
         Spacer(modifier = GlanceModifier.height(6.dp))
 
-        // Сама кнопка
+        // Круглая кнопка
         Box(
             modifier = GlanceModifier
                 .size(52.dp)
@@ -141,15 +158,12 @@ fun WidgetButton(
             Image(
                 provider = ImageProvider(iconRes),
                 contentDescription = "Button",
-                modifier = GlanceModifier.size(24.dp),
-                // Красим стандартные иконки Android в белый
-                colorFilter = androidx.glance.appwidget.color.GlanceColorFilter(ColorProvider(Color.White))
+                modifier = GlanceModifier.size(24.dp)
             )
         }
     }
 }
 
-// Ресивер (нужен для регистрации в манифесте)
 class PixelTuneWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PixelTuneWidget()
 }
