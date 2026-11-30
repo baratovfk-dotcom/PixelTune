@@ -43,8 +43,19 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    
+    // Media3
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
+    
+    // Lifecycle
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    
+    // 👇 ДОБАВЛЕНО: Jetpack Glance для виджета
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    
+    // 👇 ДОБАВЛЕНО: Корутины (нужны для обновления виджета из сервиса)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
