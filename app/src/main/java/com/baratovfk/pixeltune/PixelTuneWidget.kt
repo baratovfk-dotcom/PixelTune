@@ -34,6 +34,8 @@ class PixelTuneWidget : AppWidgetProvider() {
                 setOnClickPendingIntent(R.id.widget_previous, servicePendingIntent(context, ACTION_PREVIOUS, 1))
                 setOnClickPendingIntent(R.id.widget_play, servicePendingIntent(context, ACTION_PLAY_PAUSE, 2))
                 setOnClickPendingIntent(R.id.widget_next, servicePendingIntent(context, ACTION_NEXT, 3))
+                val favorite = PendingIntent.getActivity(context, 5, Intent(context, MainActivity::class.java).putExtra("open_favorites", true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                setOnClickPendingIntent(R.id.widget_favorite, favorite)
                 val open = PendingIntent.getActivity(
                     context, 4, Intent(context, MainActivity::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
