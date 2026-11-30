@@ -10,8 +10,8 @@
 
     <ImageView
         android:id="@+id/widget_art"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:scaleType="centerCrop"
         android:src="@drawable/ic_pixeltune"
         android:contentDescription="Обложка альбома" />
@@ -22,15 +22,16 @@
         android:layout_weight="1"
         android:orientation="vertical"
         android:gravity="center_vertical"
-        android:paddingStart="10dp">
+        android:paddingStart="10dp"
+        android:paddingEnd="6dp">
 
         <TextView
             android:id="@+id/widget_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="PixelTune"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textColor="#20242B"
+            android:textSize="13sp"
             android:textStyle="bold"
             android:maxLines="1"
             android:ellipsize="end" />
@@ -40,7 +41,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Твоя музыка"
-            android:textColor="#A9B0BD"
+            android:textColor="#777E89"
             android:textSize="11sp"
             android:maxLines="1"
             android:ellipsize="end" />
@@ -50,44 +51,54 @@
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="3dp"
-            android:layout_marginTop="7dp"
-            android:progressTint="#B8F36B"
-            android:progressBackgroundTint="#39404B"
+            android:layout_marginTop="6dp"
+            android:progressTint="#8DBF4F"
+            android:progressBackgroundTint="#E4E7EB"
             android:max="1000"
             android:progress="0" />
     </LinearLayout>
 
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="match_parent"
-        android:orientation="horizontal"
-        android:gravity="center">
+    <ImageButton
+        android:id="@+id/widget_previous"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:layout_margin="2dp"
+        android:background="@drawable/widget_button_background"
+        android:src="@android:drawable/ic_media_previous"
+        android:tint="#303640"
+        android:padding="9dp"
+        android:contentDescription="Предыдущий трек" />
 
-        <ImageButton
-            android:id="@+id/widget_previous"
-            android:layout_width="38dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:src="@android:drawable/ic_media_previous"
-            android:tint="#FFFFFF"
-            android:contentDescription="Предыдущий трек" />
+    <ImageButton
+        android:id="@+id/widget_play"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:layout_margin="2dp"
+        android:background="@drawable/widget_button_background"
+        android:src="@android:drawable/ic_media_play"
+        android:tint="#20242B"
+        android:padding="9dp"
+        android:contentDescription="Воспроизвести или пауза" />
 
-        <ImageButton
-            android:id="@+id/widget_play"
-            android:layout_width="44dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:src="@android:drawable/ic_media_play"
-            android:tint="#B8F36B"
-            android:contentDescription="Воспроизвести или пауза" />
+    <ImageButton
+        android:id="@+id/widget_next"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:layout_margin="2dp"
+        android:background="@drawable/widget_button_background"
+        android:src="@android:drawable/ic_media_next"
+        android:tint="#303640"
+        android:padding="9dp"
+        android:contentDescription="Следующий трек" />
 
-        <ImageButton
-            android:id="@+id/widget_next"
-            android:layout_width="38dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:src="@android:drawable/ic_media_next"
-            android:tint="#FFFFFF"
-            android:contentDescription="Следующий трек" />
-    </LinearLayout>
+    <ImageButton
+        android:id="@+id/widget_favorite"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:layout_margin="2dp"
+        android:background="@drawable/widget_button_background"
+        android:src="@android:drawable/btn_star_big_off"
+        android:tint="#8DBF4F"
+        android:padding="9dp"
+        android:contentDescription="Открыть избранное" />
 </LinearLayout>
