@@ -17,6 +17,8 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -339,6 +343,11 @@ private fun PixelTuneScreen(
     }
     val visibleSongs = if (tab == "Избранное") filteredSongs.filter { it.id in favorites } else filteredSongs
     val currentSong = songs.getOrNull(currentIndex)
+    val vinylRotation by rememberInfiniteTransition().animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
+        label = "vinylRotation"
+    )
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Lime, background = Night, surface = Panel)) {
         ModalNavigationDrawer(
@@ -387,7 +396,32 @@ private fun PixelTuneScreen(
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("PIXELTUNE  /  VINYL EDITION", color = Lime, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        Text("Now playing", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Row {
+                        IconButton(onClick = { showEqualizerDialog = true }) { Icon(Icons.Default.Equalizer, "Эквалайзер", tint = Lime) }
+                        IconButton(onClick = { showSleepTimerDialog = true }) { Icon(Icons.Default.Timer, "Таймер сна", tint = if (sleepTimerMinutes > 0) Lime else Soft) }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(218.dp).graphicsLayer { rotationZ = if (isPlaying) vinylRotation else 0f }) {
+                        val r = size.minDimension / 2f
+                        drawCircle(Color(0xFF08090C), r)
+                        for (i in 1..18) drawCircle(Color(0xFF343A43).copy(alpha = .55f), r * i / 19f, style = Stroke(width = 1.dp.toPx()))
+                        drawCircle(Color(0xFF242A32), r * .34f)
+                        drawCircle(Color(0xFF12161D), r * .30f)
+                        drawCircle(Lime, r * .045f)
+                        drawCircle(Color(0xFF08090C), r * .015f)
+                    }
+                    Box(Modifier.size(82.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Lime, Color(0xFF354B2A)))), contentAlignment = Alignment.Center) {
+                        Text("♫", color = Night, fontSize = 38.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
