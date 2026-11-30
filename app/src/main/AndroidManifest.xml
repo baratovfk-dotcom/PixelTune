@@ -23,18 +23,15 @@
         </service>
 
         <receiver
-            android:name=".PixelTuneWidget"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.baratovfk.pixeltune.widget.PREVIOUS" />
-                <action android:name="com.baratovfk.pixeltune.widget.PLAY_PAUSE" />
-                <action android:name="com.baratovfk.pixeltune.widget.NEXT" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/pixeltune_widget_info" />
-        </receiver>
+    android:name=".widget.PixelTuneWidgetReceiver"
+    android:exported="false">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/pixel_tune_widget_info" />
+</receiver>
 
         <activity
             android:name=".MainActivity"
