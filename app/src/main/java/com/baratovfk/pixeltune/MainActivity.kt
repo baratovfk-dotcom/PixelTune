@@ -108,7 +108,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -200,6 +199,9 @@ class MainActivity : ComponentActivity() {
                 player.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         isPlayingState = isPlaying
+                        notifyWidgetUpdate(
+                            PixelTuneWidget.buildState(this@MainActivity, player.currentMediaItem, isPlaying)
+                        )
                     }
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -223,12 +225,26 @@ class MainActivity : ComponentActivity() {
     private fun saveCurrentTrackForWidget() {
         val current = songs.getOrNull(currentIndexState) ?: return
         FavoritesStore.saveLastTrack(this, current.id, current.title, current.artist)
+        notifyWidgetUpdate(
+            WidgetState(
+                trackId = current.id,
+                title = current.title,
+                artist = current.artist,
+                isPlaying = player.isPlaying,
+                isFavorite = current.id in favorites.value
+            )
+        )
     }
 
-    private fun notifyWidgetUpdate() {
+    private fun notifyWidgetUpdate(state: WidgetState? = null) {
+        val targetState = state ?: if (::player.isInitialized) {
+            PixelTuneWidget.buildState(this, player.currentMediaItem, player.isPlaying)
+        } else {
+            null
+        }
         lifecycleScope.launch {
             try {
-                PixelTuneWidget().updateAll(this@MainActivity)
+                PixelTuneWidget.syncAll(this@MainActivity, targetState)
             } catch (_: Exception) {
             }
         }
@@ -266,7 +282,15 @@ class MainActivity : ComponentActivity() {
                         initEqualizer()
                         val s = songs[index]
                         FavoritesStore.saveLastTrack(this, s.id, s.title, s.artist)
-                        notifyWidgetUpdate()
+                        notifyWidgetUpdate(
+                            WidgetState(
+                                trackId = s.id,
+                                title = s.title,
+                                artist = s.artist,
+                                isPlaying = true,
+                                isFavorite = s.id in favorites.value
+                            )
+                        )
                     }
                 },
                 onToggle = {

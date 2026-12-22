@@ -6,6 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -15,12 +19,14 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -31,12 +37,16 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
-import androidx.glance.layout.width
+import androidx.glance.state.GlanceStateDefinition
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.media3.common.MediaItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -45,31 +55,24 @@ import kotlinx.coroutines.withContext
  * - 4 recessed circular wells with raised matte-black tactile caps
  * - Glowing LED indicator dots above Play (green) and Favorite (red)
  * - Silk-screened dark micro icons below each button
+ *
+ * Uses [PreferencesGlanceStateDefinition] so active Glance sessions always recompose
+ * immediately whenever the track, playback state, or favorite flag changes.
  */
 class PixelTuneWidget : GlanceAppWidget() {
 
+    override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = withContext(Dispatchers.Main) {
-            val player = PlaybackService.sharedPlayer
-            val metadata = player?.currentMediaItem?.mediaMetadata
-            val currentId = player?.currentMediaItem?.mediaId?.toLongOrNull()
-            val lastTrack = FavoritesStore.getLastTrack(context)
-
-            val trackId = currentId ?: lastTrack.id
-            val title = metadata?.title?.toString()?.takeIf { it.isNotBlank() } ?: lastTrack.title
-            val artist = metadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: lastTrack.artist
-            val isPlaying = player?.isPlaying ?: false
-            val isFavorite = trackId != null && FavoritesStore.isFavorite(context, trackId)
-
-            WidgetState(
-                title = title,
-                artist = artist,
-                isPlaying = isPlaying,
-                isFavorite = isFavorite
-            )
-        }
+        val fallback = readCurrentState(context)
 
         provideContent {
+            val prefs = currentState<Preferences>()
+            val title = prefs[KEY_TITLE]?.takeIf { it.isNotBlank() } ?: fallback.title
+            val artist = prefs[KEY_ARTIST]?.takeIf { it.isNotBlank() } ?: fallback.artist
+            val isPlaying = prefs[KEY_IS_PLAYING] ?: fallback.isPlaying
+            val isFavorite = prefs[KEY_IS_FAVORITE] ?: fallback.isFavorite
+
             val titleColor = Color(0xFF18181A)
             val artistColor = Color(0xFF86837D)
 
@@ -87,7 +90,7 @@ class PixelTuneWidget : GlanceAppWidget() {
                         .clickable(actionStartActivity<MainActivity>())
                 ) {
                     Text(
-                        text = snapshot.title,
+                        text = title,
                         maxLines = 1,
                         style = TextStyle(
                             color = ColorProvider(titleColor),
@@ -97,7 +100,7 @@ class PixelTuneWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(2.dp))
                     Text(
-                        text = snapshot.artist,
+                        text = artist,
                         maxLines = 1,
                         style = TextStyle(
                             color = ColorProvider(artistColor),
@@ -122,9 +125,9 @@ class PixelTuneWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.defaultWeight()
                     )
                     WidgetHardwareButton(
-                        iconRes = if (snapshot.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
-                        contentDescription = if (snapshot.isPlaying) "Пауза" else "Воспроизвести",
-                        ledRes = if (snapshot.isPlaying) R.drawable.widget_led_green else R.drawable.widget_led_off,
+                        iconRes = if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+                        contentDescription = if (isPlaying) "Пауза" else "Воспроизвести",
+                        ledRes = if (isPlaying) R.drawable.widget_led_green else R.drawable.widget_led_off,
                         onClickAction = actionRunCallback<TogglePlayPauseAction>(),
                         modifier = GlanceModifier.defaultWeight()
                     )
@@ -138,7 +141,7 @@ class PixelTuneWidget : GlanceAppWidget() {
                     WidgetHardwareButton(
                         iconRes = R.drawable.ic_widget_favorite,
                         contentDescription = "Избранное",
-                        ledRes = if (snapshot.isFavorite) R.drawable.widget_led_red else R.drawable.widget_led_off,
+                        ledRes = if (isFavorite) R.drawable.widget_led_red else R.drawable.widget_led_off,
                         onClickAction = actionRunCallback<ToggleFavoriteAction>(),
                         modifier = GlanceModifier.defaultWeight()
                     )
@@ -146,9 +149,86 @@ class PixelTuneWidget : GlanceAppWidget() {
             }
         }
     }
+
+    companion object {
+        private val KEY_TRACK_ID = longPreferencesKey("widget_track_id")
+        private val KEY_TITLE = stringPreferencesKey("widget_title")
+        private val KEY_ARTIST = stringPreferencesKey("widget_artist")
+        private val KEY_IS_PLAYING = booleanPreferencesKey("widget_is_playing")
+        private val KEY_IS_FAVORITE = booleanPreferencesKey("widget_is_favorite")
+        private val KEY_UPDATED_AT = longPreferencesKey("widget_updated_at")
+        private val syncMutex = Mutex()
+
+        /**
+         * Builds a [WidgetState] from a [MediaItem] (when provided) or from the
+         * persisted last track in [FavoritesStore].
+         */
+        fun buildState(
+            context: Context,
+            mediaItem: MediaItem?,
+            isPlaying: Boolean
+        ): WidgetState {
+            val lastTrack = FavoritesStore.getLastTrack(context)
+            val meta = mediaItem?.mediaMetadata
+            val trackId = mediaItem?.mediaId?.toLongOrNull() ?: lastTrack.id
+            val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: lastTrack.title
+            val artist = meta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: lastTrack.artist
+            val isFavorite = trackId != null && FavoritesStore.isFavorite(context, trackId)
+            return WidgetState(
+                trackId = trackId,
+                title = title,
+                artist = artist,
+                isPlaying = isPlaying,
+                isFavorite = isFavorite
+            )
+        }
+
+        suspend fun readCurrentState(context: Context): WidgetState =
+            withContext(Dispatchers.Main) {
+                val player = PlaybackService.sharedPlayer
+                buildState(
+                    context = context,
+                    mediaItem = player?.currentMediaItem,
+                    isPlaying = player?.isPlaying ?: false
+                )
+            }
+
+        /**
+         * Writes the latest track state into every widget's Glance DataStore and forces
+         * an immediate recomposition — fixing stale titles on active Glance sessions.
+         */
+        suspend fun syncAll(context: Context, state: WidgetState? = null) {
+            val appContext = context.applicationContext
+            val targetState = state ?: readCurrentState(appContext)
+            syncMutex.withLock {
+                val manager = GlanceAppWidgetManager(appContext)
+                val widget = PixelTuneWidget()
+                val glanceIds = manager.getGlanceIds(PixelTuneWidget::class.java)
+                val now = System.currentTimeMillis()
+                for (glanceId in glanceIds) {
+                    updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        prefs.toMutablePreferences().apply {
+                            if (targetState.trackId != null) {
+                                this[KEY_TRACK_ID] = targetState.trackId
+                            } else {
+                                remove(KEY_TRACK_ID)
+                            }
+                            this[KEY_TITLE] = targetState.title
+                            this[KEY_ARTIST] = targetState.artist
+                            this[KEY_IS_PLAYING] = targetState.isPlaying
+                            this[KEY_IS_FAVORITE] = targetState.isFavorite
+                            this[KEY_UPDATED_AT] = now
+                        }
+                    }
+                    widget.update(appContext, glanceId)
+                }
+            }
+        }
+    }
 }
 
-private data class WidgetState(
+data class WidgetState(
+    val trackId: Long?,
     val title: String,
     val artist: String,
     val isPlaying: Boolean,
@@ -209,23 +289,23 @@ private fun openApp(context: Context) {
 
 class TogglePlayPauseAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val handled = withContext(Dispatchers.Main) {
+        val state = withContext(Dispatchers.Main) {
             val player = PlaybackService.sharedPlayer
             if (player != null && player.mediaItemCount > 0) {
                 if (player.isPlaying) player.pause() else player.play()
-                true
+                PixelTuneWidget.buildState(context, player.currentMediaItem, player.isPlaying)
             } else {
-                false
+                null
             }
         }
-        if (!handled) openApp(context)
-        PixelTuneWidget().updateAll(context)
+        if (state == null) openApp(context)
+        PixelTuneWidget.syncAll(context, state)
     }
 }
 
 class PrevTrackAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val handled = withContext(Dispatchers.Main) {
+        val state = withContext(Dispatchers.Main) {
             val player = PlaybackService.sharedPlayer
             if (player != null && player.mediaItemCount > 0) {
                 if (player.currentPosition > 3_000L) {
@@ -236,19 +316,25 @@ class PrevTrackAction : ActionCallback {
                     player.seekTo(player.mediaItemCount - 1, 0)
                 }
                 if (!player.isPlaying) player.play()
-                true
+                val item = player.currentMediaItem
+                val title = item?.mediaMetadata?.title?.toString().orEmpty()
+                val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
+                if (title.isNotBlank()) {
+                    FavoritesStore.saveLastTrack(context, item?.mediaId?.toLongOrNull(), title, artist)
+                }
+                PixelTuneWidget.buildState(context, item, player.isPlaying)
             } else {
-                false
+                null
             }
         }
-        if (!handled) openApp(context)
-        PixelTuneWidget().updateAll(context)
+        if (state == null) openApp(context)
+        PixelTuneWidget.syncAll(context, state)
     }
 }
 
 class NextTrackAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val handled = withContext(Dispatchers.Main) {
+        val state = withContext(Dispatchers.Main) {
             val player = PlaybackService.sharedPlayer
             if (player != null && player.mediaItemCount > 0) {
                 if (player.hasNextMediaItem()) {
@@ -257,26 +343,34 @@ class NextTrackAction : ActionCallback {
                     player.seekTo(0, 0)
                 }
                 if (!player.isPlaying) player.play()
-                true
+                val item = player.currentMediaItem
+                val title = item?.mediaMetadata?.title?.toString().orEmpty()
+                val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
+                if (title.isNotBlank()) {
+                    FavoritesStore.saveLastTrack(context, item?.mediaId?.toLongOrNull(), title, artist)
+                }
+                PixelTuneWidget.buildState(context, item, player.isPlaying)
             } else {
-                false
+                null
             }
         }
-        if (!handled) openApp(context)
-        PixelTuneWidget().updateAll(context)
+        if (state == null) openApp(context)
+        PixelTuneWidget.syncAll(context, state)
     }
 }
 
 class ToggleFavoriteAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val trackId = withContext(Dispatchers.Main) {
-            PlaybackService.sharedPlayer?.currentMediaItem?.mediaId?.toLongOrNull()
-        } ?: FavoritesStore.getLastTrack(context).id
-
-        if (trackId != null) {
-            FavoritesStore.toggleFavorite(context, trackId)
+        val state = withContext(Dispatchers.Main) {
+            val player = PlaybackService.sharedPlayer
+            val trackId = player?.currentMediaItem?.mediaId?.toLongOrNull()
+                ?: FavoritesStore.getLastTrack(context).id
+            if (trackId != null) {
+                FavoritesStore.toggleFavorite(context, trackId)
+            }
+            PixelTuneWidget.buildState(context, player?.currentMediaItem, player?.isPlaying ?: false)
         }
-        PixelTuneWidget().updateAll(context)
+        PixelTuneWidget.syncAll(context, state)
     }
 }
 

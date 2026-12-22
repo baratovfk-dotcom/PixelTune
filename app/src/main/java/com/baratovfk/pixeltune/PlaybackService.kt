@@ -3,8 +3,8 @@ package com.baratovfk.pixeltune
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.glance.appwidget.updateAll
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -21,13 +21,25 @@ class PlaybackService : MediaSessionService() {
     private var widgetListener: Player.Listener? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private fun notifyWidget() {
+    private fun notifyWidget(state: WidgetState) {
         serviceScope.launch {
             try {
-                PixelTuneWidget().updateAll(this@PlaybackService)
+                PixelTuneWidget.syncAll(this@PlaybackService, state)
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun persistAndNotify(player: Player, mediaItem: MediaItem? = player.currentMediaItem) {
+        if (mediaItem != null) {
+            val id = mediaItem.mediaId.toLongOrNull()
+            val title = mediaItem.mediaMetadata.title?.toString().orEmpty()
+            val artist = mediaItem.mediaMetadata.artist?.toString().orEmpty()
+            if (title.isNotBlank()) {
+                FavoritesStore.saveLastTrack(this, id, title, artist)
+            }
+        }
+        notifyWidget(PixelTuneWidget.buildState(this, mediaItem, player.isPlaying))
     }
 
     override fun onCreate() {
@@ -55,23 +67,19 @@ class PlaybackService : MediaSessionService() {
 
         widgetListener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (mediaItem != null) {
-                    val id = mediaItem.mediaId.toLongOrNull()
-                    val title = mediaItem.mediaMetadata.title?.toString().orEmpty()
-                    val artist = mediaItem.mediaMetadata.artist?.toString().orEmpty()
-                    if (title.isNotBlank()) {
-                        FavoritesStore.saveLastTrack(this@PlaybackService, id, title, artist)
-                    }
-                }
-                notifyWidget()
+                persistAndNotify(player, mediaItem)
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                persistAndNotify(player, player.currentMediaItem)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                notifyWidget()
+                notifyWidget(PixelTuneWidget.buildState(this@PlaybackService, player.currentMediaItem, isPlaying))
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                notifyWidget()
+                persistAndNotify(player, player.currentMediaItem)
             }
         }
         player.addListener(widgetListener!!)
@@ -89,17 +97,20 @@ class PlaybackService : MediaSessionService() {
                     if (player.currentPosition > 3_000L) player.seekTo(0, 0)
                     else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
                     else player.seekTo(player.mediaItemCount - 1, 0)
+                    persistAndNotify(player)
                 }
             }
             "ACTION_PLAY_PAUSE" -> {
                 val player = getOrCreatePlayer(this)
                 if (player.isPlaying) player.pause() else if (player.mediaItemCount > 0) player.play()
+                notifyWidget(PixelTuneWidget.buildState(this, player.currentMediaItem, player.isPlaying))
             }
             "ACTION_NEXT" -> {
                 val player = getOrCreatePlayer(this)
                 if (player.mediaItemCount > 0) {
                     if (player.hasNextMediaItem()) player.seekToNextMediaItem()
                     else player.seekTo(0, 0)
+                    persistAndNotify(player)
                 }
             }
             "ACTION_FAVORITE" -> {
@@ -109,7 +120,7 @@ class PlaybackService : MediaSessionService() {
                 if (trackId != null) {
                     FavoritesStore.toggleFavorite(this, trackId)
                 }
-                notifyWidget()
+                notifyWidget(PixelTuneWidget.buildState(this, player.currentMediaItem, player.isPlaying))
             }
         }
         return super.onStartCommand(intent, flags, startId)
