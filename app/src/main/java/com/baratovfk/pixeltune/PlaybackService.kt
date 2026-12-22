@@ -3,25 +3,43 @@ package com.baratovfk.pixeltune
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var widgetListener: Player.Listener? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // ИЗМЕНЕНО: Теперь мы просим Glance перерисовать виджет
-    private fun notifyWidget() {
-        CoroutineScope(Dispatchers.IO).launch {
-            PixelTuneWidget().updateAll(this@PlaybackService)
+    private fun notifyWidget(state: WidgetState) {
+        serviceScope.launch {
+            try {
+                PixelTuneWidget.syncAll(this@PlaybackService, state)
+            } catch (_: Exception) {
+            }
         }
+    }
+
+    private fun persistAndNotify(player: Player, mediaItem: MediaItem? = player.currentMediaItem) {
+        if (mediaItem != null) {
+            val id = mediaItem.mediaId.toLongOrNull()
+            val title = mediaItem.mediaMetadata.title?.toString().orEmpty()
+            val artist = mediaItem.mediaMetadata.artist?.toString().orEmpty()
+            if (title.isNotBlank()) {
+                FavoritesStore.saveLastTrack(this, id, title, artist)
+            }
+        }
+        notifyWidget(PixelTuneWidget.buildState(this, mediaItem, player.isPlaying))
     }
 
     override fun onCreate() {
@@ -37,18 +55,32 @@ class PlaybackService : MediaSessionService() {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val sessionActivity = PendingIntent.getActivity(
-            this, 0, activityIntent,
+            this,
+            0,
+            activityIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val player = getOrCreatePlayer(this).apply {
             setHandleAudioBecomingNoisy(true)
         }
-        
+
         widgetListener = object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { notifyWidget() }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { notifyWidget() }
-            override fun onPlaybackStateChanged(playbackState: Int) { notifyWidget() }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                persistAndNotify(player, mediaItem)
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                persistAndNotify(player, player.currentMediaItem)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                notifyWidget(PixelTuneWidget.buildState(this@PlaybackService, player.currentMediaItem, isPlaying))
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                persistAndNotify(player, player.currentMediaItem)
+            }
         }
         player.addListener(widgetListener!!)
 
@@ -58,18 +90,37 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Обработка кнопок из виджета
         when (intent?.action) {
-            "ACTION_PREVIOUS" -> getOrCreatePlayer(this).seekToPreviousMediaItem()
+            "ACTION_PREVIOUS" -> {
+                val player = getOrCreatePlayer(this)
+                if (player.mediaItemCount > 0) {
+                    if (player.currentPosition > 3_000L) player.seekTo(0, 0)
+                    else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+                    else player.seekTo(player.mediaItemCount - 1, 0)
+                    persistAndNotify(player)
+                }
+            }
             "ACTION_PLAY_PAUSE" -> {
                 val player = getOrCreatePlayer(this)
-                if (player.isPlaying) player.pause() else player.play()
+                if (player.isPlaying) player.pause() else if (player.mediaItemCount > 0) player.play()
+                notifyWidget(PixelTuneWidget.buildState(this, player.currentMediaItem, player.isPlaying))
             }
-            "ACTION_NEXT" -> getOrCreatePlayer(this).seekToNextMediaItem()
+            "ACTION_NEXT" -> {
+                val player = getOrCreatePlayer(this)
+                if (player.mediaItemCount > 0) {
+                    if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+                    else player.seekTo(0, 0)
+                    persistAndNotify(player)
+                }
+            }
             "ACTION_FAVORITE" -> {
-                // TODO: Здесь логика добавления в избранное (Room / DataStore)
-                // Например: toggleFavorite(currentMediaId)
-                notifyWidget() // Обновляем виджет, чтобы точка загорелась
+                val player = getOrCreatePlayer(this)
+                val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
+                    ?: FavoritesStore.getLastTrack(this).id
+                if (trackId != null) {
+                    FavoritesStore.toggleFavorite(this, trackId)
+                }
+                notifyWidget(PixelTuneWidget.buildState(this, player.currentMediaItem, player.isPlaying))
             }
         }
         return super.onStartCommand(intent, flags, startId)
@@ -86,6 +137,7 @@ class PlaybackService : MediaSessionService() {
             sharedPlayer?.release()
             sharedPlayer = null
         }
+        serviceScope.cancel()
         super.onDestroy()
     }
 
